@@ -1,5 +1,6 @@
+use crate::modules::ui;
 use gtk4::prelude::*;
-use gtk4::{Box, Button, EventControllerMotion, GestureClick, Label, Orientation, Popover};
+use gtk4::{Box, EventControllerMotion, GestureClick, Label, Orientation, Popover};
 use std::cell::Cell;
 use std::fs;
 use std::process::Command;
@@ -23,10 +24,7 @@ pub fn init(container: &gtk4::Box) {
     module_box.set_widget_name("network-module");
     container.append(&module_box);
 
-    let label = Label::builder().label(" ...").build();
-    let btn = Button::new();
-    btn.add_css_class("btn");
-    btn.set_child(Some(&label));
+    let (btn, icon, label) = ui::icon_label_button("", "...");
     module_box.append(&btn);
 
     let popover = Popover::builder()
@@ -125,6 +123,11 @@ pub fn init(container: &gtk4::Box) {
     gtk4::glib::MainContext::default().spawn_local(async move {
         let mut last_display_text = String::new();
         while let Some((display_text, info)) = rx.recv().await {
+            icon.set_label(if info.conn_type == "WiFi" {
+                ""
+            } else {
+                ""
+            });
             if display_text != last_display_text {
                 label_clone.set_label(&display_text);
                 last_display_text = display_text;
@@ -287,14 +290,9 @@ pub fn init(container: &gtk4::Box) {
                 }
             }
 
-            // Sync icon and text
-            let icon = if info.conn_type == "WiFi" {
-                ""
-            } else {
-                ""
-            };
+            // The icon has its own widget and a fixed gap before the SSID.
             let display_text = if info.interface == "none" {
-                " Disconnected".to_string()
+                "Disconnected".to_string()
             } else {
                 let ssid_part = info
                     .ssid
@@ -302,8 +300,7 @@ pub fn init(container: &gtk4::Box) {
                     .map(|s| format!("{} ", s))
                     .unwrap_or_default();
                 format!(
-                    "{} {}{}",
-                    icon,
+                    "{}{}",
                     ssid_part,
                     info.ip_cidr.split('/').next().unwrap_or("0.0.0.0")
                 )

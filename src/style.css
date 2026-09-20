@@ -18,7 +18,7 @@ window {
 }
 
 label {
-    padding: 0 10px;
+    padding: 0;
     font-family: "Terminess Nerd Font", monospace;
 }
 
@@ -79,7 +79,8 @@ button > label {
 
 #workspaces label {
     font-size: 16px;
-    margin-left: -8px;
+    margin: 0;
+    font-family: "Font Awesome 7 Free Solid", "Font Awesome 7 Brands", "Font Awesome 6 Free Solid", "Font Awesome 6 Brands", "Terminess Nerd Font Propo";
 }
 
 button.btn:hover,
@@ -87,7 +88,7 @@ button.btn:active,
 button.menu-btn:hover,
 button.menu-btn:active {
     background: #ffffff;
-    color: #101010;
+    color: #000000;
 }
 
 .tray-icon {
@@ -98,15 +99,11 @@ button.menu-btn:active {
 #workspaces button.focused,
 #workspaces button.active {
     background-color: #ffffff;
-    color: #101010;
+    color: #000000;
 }
 
 #workspaces button.urgent {
     background-color: #eb4d4b;
-}
-
-#battery-module {
-    padding: 0 10px;
 }
 
 #battery-module.charging {
@@ -148,17 +145,28 @@ button.menu-btn:active {
 
 #battery-module:hover,
 #battery-module:active {
-    color: #101010;
+    color: #000000;
     animation-name: none;
 }
 
 /* Upstream's shared buttons and tray menus, using this fork's sizing. */
 .btn {
     min-height: 32px;
+    padding: 0 10px;
 }
 
-.btn label {
-    padding: 0 2px;
+/* Keep module padding on the button, with equal space on both sides.
+ * Bold in both states avoids faint strokes and a width change on hover. */
+.btn > label,
+.btn > box.module-content > label {
+    padding: 0;
+    margin: 0;
+    font-weight: 700;
+}
+
+.module-icon {
+    font-family: "Font Awesome 7 Free Solid", "Font Awesome 7 Brands", "Font Awesome 6 Free Solid", "Font Awesome 6 Brands", "Terminess Nerd Font Propo";
+    min-width: 20px;
 }
 
 .standard-popover label {

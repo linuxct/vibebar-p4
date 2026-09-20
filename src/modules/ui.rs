@@ -16,13 +16,26 @@ pub fn empty_button() -> Button {
 pub fn label_button(label_text: &str) -> (Button, Label) {
     let label = Label::builder().label(label_text).build();
     label.set_overflow(gtk4::Overflow::Visible);
-    label.set_margin_start(1);
 
     let button = empty_button();
     button.set_overflow(gtk4::Overflow::Visible);
     button.set_child(Some(&label));
 
     (button, label)
+}
+
+pub fn icon_label_button(icon_text: &str, label_text: &str) -> (Button, Label, Label) {
+    let icon = Label::new(Some(icon_text));
+    icon.add_css_class("module-icon");
+    let label = Label::new(Some(label_text));
+    let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    content.add_css_class("module-content");
+    content.append(&icon);
+    content.append(&label);
+
+    let button = empty_button();
+    button.set_child(Some(&content));
+    (button, icon, label)
 }
 
 pub fn set_button_label(button: &Button, cache: &mut String, text: String) {

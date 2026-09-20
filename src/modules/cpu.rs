@@ -57,7 +57,7 @@ pub fn init(container: &gtk4::Box) {
             .map(|cpu| {
                 let usage = cpu.cpu_usage();
                 match usage {
-                    u if u < 12.5 => " ",
+                    u if u < 12.5 => "▁",
                     u if u < 25.0 => "▂",
                     u if u < 37.5 => "▃",
                     u if u < 50.0 => "▄",
