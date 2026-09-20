@@ -155,13 +155,13 @@ button.menu-btn:active {
     padding: 0 10px;
 }
 
-/* Keep module padding on the button, with equal space on both sides.
- * Bold in both states avoids faint strokes and a width change on hover. */
+/* Keep module padding on the button and preserve the original regular text
+ * weight in both normal and hover states. */
 .btn > label,
 .btn > box.module-content > label {
     padding: 0;
     margin: 0;
-    font-weight: 700;
+    font-weight: 400;
 }
 
 .module-icon {
