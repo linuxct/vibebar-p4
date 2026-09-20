@@ -1,3 +1,4 @@
+use crate::modules::ui;
 use chrono::Timelike;
 use gtk4::prelude::*;
 use gtk4::{EventControllerMotion, Label, Popover, PositionType};
@@ -65,18 +66,18 @@ fn get_emoji(code: &str) -> &str {
 }
 
 pub fn init(container: &gtk4::Box) {
-    let label = Label::builder().label("✨ ...").build();
-    label.set_widget_name("weather-module");
-    container.append(&label);
+    let (btn, label) = ui::label_button("✨ ...");
+    btn.set_widget_name("weather-module");
+    container.append(&btn);
 
     let popover = Popover::builder()
         .position(PositionType::Top)
         .autohide(false)
         .has_arrow(true)
         .build();
-    popover.set_parent(&label);
+    popover.set_parent(&btn);
 
-    // Explicitly point to the top of the label
+    // Explicitly point to the top of the button
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(0, 0, 100, 1)));
 
     let popover_label = Label::builder().use_markup(true).build();
@@ -92,7 +93,7 @@ pub fn init(container: &gtk4::Box) {
     motion_controller.connect_leave(move |_| {
         p_leave.popdown();
     });
-    label.add_controller(motion_controller);
+    btn.add_controller(motion_controller);
 
     let (refresh_tx, refresh_rx) = std::sync::mpsc::channel::<()>();
     let click_gesture = gtk4::GestureClick::new();
@@ -100,7 +101,7 @@ pub fn init(container: &gtk4::Box) {
     click_gesture.connect_pressed(move |_, _, _, _| {
         let _ = refresh_tx.send(());
     });
-    label.add_controller(click_gesture);
+    btn.add_controller(click_gesture);
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<WeatherUpdate>();
 

@@ -1,5 +1,5 @@
+use crate::modules::ui;
 use futures_util::StreamExt;
-use gtk4::Button;
 use gtk4::prelude::*;
 use zbus::{Connection, proxy};
 
@@ -16,7 +16,7 @@ trait PowerProfiles {
 }
 
 pub fn init(container: &gtk4::Box) {
-    let btn = Button::builder().label("").build();
+    let btn = ui::button("");
     btn.set_widget_name("power-profile-btn");
     container.append(&btn);
 

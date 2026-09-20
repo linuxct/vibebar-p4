@@ -1,7 +1,8 @@
+use crate::modules::ui;
 use gtk4::prelude::*;
 use gtk4::{
-    Button, EventControllerMotion, EventControllerScroll, EventControllerScrollFlags, Label,
-    Popover, PositionType,
+    EventControllerMotion, EventControllerScroll, EventControllerScrollFlags, Label, Popover,
+    PositionType,
 };
 use pulse::context::subscribe::{Facility, InterestMaskSet};
 use pulse::context::{Context, FlagSet as ContextFlagSet};
@@ -10,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub fn init(container: &gtk4::Box) {
-    let btn = Button::builder().label(" ...%").build();
+    let btn = ui::button(" ...%");
     btn.set_widget_name("volume-btn");
     container.append(&btn);
 

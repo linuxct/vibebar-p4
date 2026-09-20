@@ -28,18 +28,33 @@ label {
     font-family: "Terminess Nerd Font", monospace;
 }
 
+/* Popovers are children of their trigger buttons. Keep their foreground
+ * independent of the trigger's dark hover/focused foreground. */
+popover,
 popover contents {
-    background-color: rgba(0, 0, 0, 0.82);
+    color: #f5f5f5;
+}
+
+popover contents {
+    background-color: rgba(16, 16, 16, 0.98);
     border-radius: 8px;
     border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 button {
     background: none;
+    color: #ffffff;
     border: none;
     box-shadow: none;
     padding: 0 8px;
     margin: 0;
+    transition: none;
+}
+
+/* Only the button's own label inherits its state, never popup descendants. */
+button > label {
+    color: inherit;
+    transition: none;
 }
 
 #tray {
@@ -67,10 +82,12 @@ button {
     margin-left: -8px;
 }
 
-button:hover {
-    background: rgba(255, 255, 255, 0.82);
-    color: rgba(0, 0, 0, 0.9);
-    transition-duration: 0.3s;
+button.btn:hover,
+button.btn:active,
+button.menu-btn:hover,
+button.menu-btn:active {
+    background: #ffffff;
+    color: #101010;
 }
 
 .tray-icon {
@@ -81,8 +98,7 @@ button:hover {
 #workspaces button.focused,
 #workspaces button.active {
     background-color: #ffffff;
-    color: rgba(0, 0, 0, 0.9);
-    transition-duration: 0.3s;
+    color: #101010;
 }
 
 #workspaces button.urgent {
@@ -123,6 +139,17 @@ button:hover {
 
 #volume-btn.volume-warning {
     color: #fb4934;
+}
+
+#volume-btn.volume-warning:hover,
+#volume-btn.volume-warning:active {
+    color: #a31515;
+}
+
+#battery-module:hover,
+#battery-module:active {
+    color: #101010;
+    animation-name: none;
 }
 
 /* Upstream's shared buttons and tray menus, using this fork's sizing. */

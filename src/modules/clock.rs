@@ -95,7 +95,7 @@ fn get_calendar_markup() -> String {
 
             lines[0].push_str(&format!("{:^20}  ", month_name));
 
-            lines[1].push_str("<span color='#707070'>Mo Tu We Th Fr Sa Su</span>  ");
+            lines[1].push_str("<span color='#aaaaaa'>Mo Tu We Th Fr Sa Su</span>  ");
 
             let weekday = month_date.weekday().num_days_from_monday();
             let days_in_month = get_days_in_month(year, month);
