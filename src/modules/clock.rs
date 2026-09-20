@@ -1,48 +1,80 @@
+use chrono::{Datelike, Local};
 use gtk4::prelude::*;
-use gtk4::{Label, Popover, PositionType, EventControllerMotion};
-use chrono::{Local, Datelike};
+use gtk4::{Button, EventControllerMotion, Label, Popover, PositionType};
 use std::time::Duration;
 
 pub fn init(container: &gtk4::Box) {
-    let label = Label::builder()
-        .label(&format!("  {}", Local::now().format("%a %d %b %H:%M")))
+    // 1. Create a Button instead of a Label
+    let button = Button::builder()
+        .label(format!("  {}", Local::now().format("%a %d %b %H:%M")))
+        .has_frame(false) // Makes it look flat, common for status bars
         .build();
 
-    container.append(&label);
-    
+    button.add_css_class("btn");
+
+    container.append(&button);
+
+    // 2. Setup the Popover
     let popover = Popover::builder()
+        .css_classes(vec![
+            "standard-popover".to_string(),
+            "calendar-popover".to_string(),
+        ])
         .position(PositionType::Top)
         .autohide(false)
-        .has_arrow(true)
+        .has_arrow(false)
         .build();
-    popover.set_parent(&label);
-    
-    // Explicitly point to the top of the label
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(0, 0, 100, 1)));
+
+    // Set the button as the parent of the popover
+    popover.set_parent(&button);
 
     let popover_label = Label::builder()
         .use_markup(true)
-        .label(&get_calendar_markup())
+        .label(get_calendar_markup())
         .build();
     popover_label.set_widget_name("popover-label");
     popover.set_child(Some(&popover_label));
 
+    // 3. Hover logic using EventControllerMotion on the Button
     let motion_controller = EventControllerMotion::new();
+
     let p_enter = popover.clone();
     motion_controller.connect_enter(move |_, _, _| {
         p_enter.popup();
     });
+
     let p_leave = popover.clone();
     motion_controller.connect_leave(move |_| {
         p_leave.popdown();
     });
-    label.add_controller(motion_controller);
 
-    // Update every minute
+    button.add_controller(motion_controller);
+
+    // 4. Update loop
     let p_label = popover_label.clone();
-    glib::timeout_add_local(Duration::from_secs(1), move || {
-        label.set_label(&format!("  {}", Local::now().format("%a %d %b %H:%M")));
-        p_label.set_markup(&get_calendar_markup());
+    let b_clone = button.clone();
+    let mut last_label = String::new();
+    let mut last_markup = String::new();
+
+    glib::timeout_add_local(Duration::from_secs(30), move || {
+        let now = Local::now();
+
+        // Update the button's text (only once per minute usually)
+        let new_label = format!("  {}", now.format("%a %d %b %H:%M"));
+        if new_label != last_label {
+            b_clone.set_label(&new_label);
+            last_label = new_label;
+        }
+
+        // Update the calendar inside the popover (only once per day)
+        if popover.is_visible() {
+            let new_markup = get_calendar_markup();
+            if new_markup != last_markup {
+                p_label.set_markup(&new_markup);
+                last_markup = new_markup;
+            }
+        }
+
         glib::ControlFlow::Continue
     });
 }
@@ -50,30 +82,24 @@ pub fn init(container: &gtk4::Box) {
 fn get_calendar_markup() -> String {
     let now = Local::now();
     let year = now.year();
-    
-    let mut full_markup = String::from("<tt><small>");
-    
-    // Process months in rows of 3
+
+    let mut full_markup = String::from("<tt>");
+
     for row in 0..4 {
-        let mut lines = vec![String::new(); 9]; // Header + days_header + 7 weeks max
-        
+        let mut lines = vec![String::new(); 9];
+
         for col in 0..3 {
             let month = (row * 3 + col + 1) as u32;
             let month_date = now.with_day(1).unwrap().with_month(month).unwrap();
             let month_name = month_date.format("%B").to_string();
-            
-            // Month Header
-            let padding = (20 - month_name.len()) / 2;
-            lines[0].push_str(&format!("{:>width$}{:<width$}", "", month_name, width = padding));
-            if month_name.len() % 2 != 0 && lines[0].len() % 20 != 0 { lines[0].push(' '); }
-            while lines[0].len() % 22 != 0 { lines[0].push(' '); }
 
-            // Weekdays Header
-            lines[1].push_str("<span color='#ffcc66'>Mo Tu We Th Fr Sa Su</span>  ");
-            
+            lines[0].push_str(&format!("{:^20}  ", month_name));
+
+            lines[1].push_str("<span color='#707070'>Mo Tu We Th Fr Sa Su</span>  ");
+
             let weekday = month_date.weekday().num_days_from_monday();
             let days_in_month = get_days_in_month(year, month);
-            
+
             let mut current_day = 1;
             for week in 0..6 {
                 let line_idx = week + 2;
@@ -82,7 +108,10 @@ fn get_calendar_markup() -> String {
                         lines[line_idx].push_str("   ");
                     } else {
                         let day_str = if month == now.month() && current_day == now.day() {
-                            format!("<span color='#ff6699'><b><u>{:2}</u></b></span> ", current_day)
+                            format!(
+                                "<span background='#dedede' color='#101010'>{:2}</span> ",
+                                current_day
+                            )
                         } else {
                             format!("{:2} ", current_day)
                         };
@@ -90,10 +119,10 @@ fn get_calendar_markup() -> String {
                         current_day += 1;
                     }
                 }
-                lines[line_idx].push_str(" ");
+                lines[line_idx].push(' ');
             }
         }
-        
+
         for line in lines {
             if !line.trim().is_empty() {
                 full_markup.push_str(&line);
@@ -102,8 +131,8 @@ fn get_calendar_markup() -> String {
         }
         full_markup.push('\n');
     }
-    
-    full_markup.push_str("</small></tt>");
+
+    full_markup.push_str("</tt>");
     full_markup
 }
 

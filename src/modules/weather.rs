@@ -1,36 +1,71 @@
-use gtk4::prelude::*;
-use gtk4::{Label, Popover, PositionType, EventControllerMotion};
-use std::time::Duration;
-use std::process::Command;
-use serde_json::Value;
 use chrono::Timelike;
+use gtk4::prelude::*;
+use gtk4::{EventControllerMotion, Label, Popover, PositionType};
+use serde_json::Value;
+use std::process::Command;
+use std::time::Duration;
 
 const WEATHER_CODES: &[(&str, &str)] = &[
-    ("113", "☀️"), ("116", "⛅️"), ("119", "☁️"), ("122", "☁️"),
-    ("143", "🌫"), ("176", "🌦"), ("179", "🌧"), ("182", "🌧"),
-    ("185", "🌧"), ("200", "⛈"), ("227", "🌨"), ("230", "❄️"),
-    ("248", "🌫"), ("260", "🌫"), ("263", "🌦"), ("266", "🌦"),
-    ("281", "🌧"), ("284", "🌧"), ("293", "🌦"), ("296", "🌦"),
-    ("299", "🌧"), ("302", "🌧"), ("305", "🌧"), ("308", "🌧"),
-    ("311", "🌧"), ("314", "🌧"), ("317", "🌧"), ("320", "🌨"),
-    ("323", "🌨"), ("326", "🌨"), ("329", "❄️"), ("332", "❄️"),
-    ("335", "❄️"), ("338", "❄️"), ("350", "🌧"), ("353", "🌦"),
-    ("356", "🌧"), ("359", "🌧"), ("362", "🌧"), ("365", "🌧"),
-    ("368", "🌨"), ("371", "❄️"), ("374", "🌧"), ("377", "🌧"),
-    ("386", "⛈"), ("389", "🌩"), ("392", "⛈"), ("395", "❄️"),
+    ("113", "☀️"),
+    ("116", "⛅️"),
+    ("119", "☁️"),
+    ("122", "☁️"),
+    ("143", "🌫"),
+    ("176", "🌦"),
+    ("179", "🌧"),
+    ("182", "🌧"),
+    ("185", "🌧"),
+    ("200", "⛈"),
+    ("227", "🌨"),
+    ("230", "❄️"),
+    ("248", "🌫"),
+    ("260", "🌫"),
+    ("263", "🌦"),
+    ("266", "🌦"),
+    ("281", "🌧"),
+    ("284", "🌧"),
+    ("293", "🌦"),
+    ("296", "🌦"),
+    ("299", "🌧"),
+    ("302", "🌧"),
+    ("305", "🌧"),
+    ("308", "🌧"),
+    ("311", "🌧"),
+    ("314", "🌧"),
+    ("317", "🌧"),
+    ("320", "🌨"),
+    ("323", "🌨"),
+    ("326", "🌨"),
+    ("329", "❄️"),
+    ("332", "❄️"),
+    ("335", "❄️"),
+    ("338", "❄️"),
+    ("350", "🌧"),
+    ("353", "🌦"),
+    ("356", "🌧"),
+    ("359", "🌧"),
+    ("362", "🌧"),
+    ("365", "🌧"),
+    ("368", "🌨"),
+    ("371", "❄️"),
+    ("374", "🌧"),
+    ("377", "🌧"),
+    ("386", "⛈"),
+    ("389", "🌩"),
+    ("392", "⛈"),
+    ("395", "❄️"),
 ];
 
 fn get_emoji(code: &str) -> &str {
-    WEATHER_CODES.iter()
+    WEATHER_CODES
+        .iter()
         .find(|(c, _)| *c == code)
         .map(|(_, e)| *e)
         .unwrap_or("❓")
 }
 
 pub fn init(container: &gtk4::Box) {
-    let label = Label::builder()
-        .label("✨ ...")
-        .build();
+    let label = Label::builder().label("✨ ...").build();
     label.set_widget_name("weather-module");
     container.append(&label);
 
@@ -44,9 +79,7 @@ pub fn init(container: &gtk4::Box) {
     // Explicitly point to the top of the label
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(0, 0, 100, 1)));
 
-    let popover_label = Label::builder()
-        .use_markup(true)
-        .build();
+    let popover_label = Label::builder().use_markup(true).build();
     popover_label.set_widget_name("popover-label");
     popover.set_child(Some(&popover_label));
 
@@ -70,7 +103,7 @@ pub fn init(container: &gtk4::Box) {
     label.add_controller(click_gesture);
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<WeatherUpdate>();
-    
+
     let l = label.clone();
     let pl = popover_label.clone();
     gtk4::glib::MainContext::default().spawn_local(async move {
@@ -119,12 +152,11 @@ fn format_chances(hour: &Value) -> String {
 
     let mut conditions = Vec::new();
     for (key, label) in chances {
-        if let Some(val_str) = hour[key].as_str() {
-            if let Ok(val) = val_str.parse::<i32>() {
-                if val > 0 {
-                    conditions.push(format!("{} {}%", label, val));
-                }
-            }
+        if let Some(val_str) = hour[key].as_str()
+            && let Ok(val) = val_str.parse::<i32>()
+            && val > 0
+        {
+            conditions.push(format!("{} {}%", label, val));
         }
     }
     conditions.join(", ")
@@ -133,7 +165,11 @@ fn format_chances(hour: &Value) -> String {
 fn fetch_weather() -> Result<WeatherUpdate, Box<dyn std::error::Error>> {
     let output = Command::new("ip").arg("address").output()?;
     let ip_out = String::from_utf8_lossy(&output.stdout);
-    let location = if ip_out.contains("192.168.10") { "Cartagena" } else { "Murcia" };
+    let location = if ip_out.contains("192.168.10") {
+        "Cartagena"
+    } else {
+        "Murcia"
+    };
 
     let url = format!("https://wttr.in/{}?format=j1", location);
     let client = reqwest::blocking::Client::builder()
@@ -170,8 +206,11 @@ fn fetch_weather() -> Result<WeatherUpdate, Box<dyn std::error::Error>> {
             let sunset = day["astronomy"][0]["sunset"].as_str().unwrap_or("?");
 
             tooltip.push_str("\n<b>");
-            if i == 0 { tooltip.push_str("Today, "); }
-            else if i == 1 { tooltip.push_str("Tomorrow, "); }
+            if i == 0 {
+                tooltip.push_str("Today, ");
+            } else if i == 1 {
+                tooltip.push_str("Tomorrow, ");
+            }
             tooltip.push_str(&format!("{}</b>\n", date));
             tooltip.push_str(&format!("⬆️ {}° ⬇️ {}° ", max, min));
             tooltip.push_str(&format!("🌅 {} 🌇 {}\n", sunrise, sunset));
@@ -180,7 +219,7 @@ fn fetch_weather() -> Result<WeatherUpdate, Box<dyn std::error::Error>> {
                 for hour in hourly {
                     let time_raw = hour["time"].as_str().unwrap_or("0");
                     let time_h = time_raw.parse::<i32>().unwrap_or(0) / 100;
-                    
+
                     if i == 0 && time_h < now_hour - 2 {
                         continue;
                     }
@@ -190,9 +229,12 @@ fn fetch_weather() -> Result<WeatherUpdate, Box<dyn std::error::Error>> {
                     let h_feels = hour["FeelsLikeC"].as_str().unwrap_or("?");
                     let h_desc = hour["weatherDesc"][0]["value"].as_str().unwrap_or("");
                     let h_chances = format_chances(hour);
-                    
+
                     let time_str = format!("{:02}", time_h);
-                    tooltip.push_str(&format!("{} {} {:>3}° {}", time_str, h_emoji, h_feels, h_desc));
+                    tooltip.push_str(&format!(
+                        "{} {} {:>3}° {}",
+                        time_str, h_emoji, h_feels, h_desc
+                    ));
                     if !h_chances.is_empty() {
                         tooltip.push_str(&format!(", {}", h_chances));
                     }

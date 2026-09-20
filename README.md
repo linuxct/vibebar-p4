@@ -1,67 +1,101 @@
 # vibebar-p4
 
-⚠️ **WARNING: This application is purely vibe-coded for personal use.** ⚠️
+⚠️ **Purely vibe-coded. Personal status bar for my own machine. Not intended for anyone else.** ⚠️
 
-`vibebar-p4` is a custom status bar for Wayland compositors (like Sway or Niri) built with Rust and GTK4. It is designed to replace Waybar with a more performant implementation.
+A custom Wayland status bar built with Rust and GTK4. It runs on my machine, against my compositors, my monitors, my mounts, and my external tools. The `flake.nix` and `PKGBUILD` exist for my own installs; they are not a promise of portability. Anything listed under [Hard-coded](#hard-coded--machine-specific) below is intentional and will not be made configurable.
 
-## Implementation Details
+This fork keeps its 32px layout, weather widget, D-Bus power profiles, per-monitor workspaces, Bluetooth audio details, and volume warning above 100%. It includes upstream fixes through `b16d0cf` plus child-process cleanup.
 
-- **Core**: Built with Rust using `gtk4` and `gtk4-layer-shell`.
-- **Async Execution**: Uses `tokio` for background data fetching (network, stats, etc.) and `gtk4::glib::MainContext` for UI updates.
-- **Modules**:
-    - **CPU**: Internal implementation using unicode blocks (▂▃▄▅▆▇█) for real-time load visualization.
-    - **Memory/Disk**: Efficient system monitoring using `sysinfo` and `/proc` filesystems.
-    - **Network**: Mbps/Gbps bandwidth monitoring with automatic unit scaling.
-    - **Workspaces**: Roman numeral (I, II, III...) workspace buttons via Sway IPC or Niri IPC.
-    - **Media**: MPRIS integration for music control and status.
-    - **Volume**: Direct PulseAudio/Pipewire integration.
-    - **System Tray**: StatusNotifierItem (SNI) host implementation for background application icons.
+## Process cleanup
 
-## Design Aesthetic
-The bar follows a minimal custom aesthetic with specific horizontal margins and a solid background to match my previous `waybar` configuration.
+UI commands (`wpctl`, `brightnessctl`, terminal launchers, and optional module actions) use `src/process.rs` to wait asynchronously for every child. Script commands also wait for completion. This prevents zombie processes without blocking GTK or interfering with commands that capture output. On an in-place `SIGUSR2` restart, a startup reaper adopts the child PIDs inherited from the previous instance.
+
+Brightness uses Sway IPC for the `eDP-1` toggle and off indicator, rather than repeatedly spawning `swaymsg`. Backlight changes use inotify with a bounded five-second fallback for drivers that accept watches without emitting events.
+
+## Stack
+
+- Rust 2024 edition, GTK4 + `gtk4-layer-shell` (Wayland layer-shell protocol)
+- Compositor IPC: `niri-ipc`, `swayipc-async`, raw Unix sockets (Hyprland)
+- Audio: `libpulse-binding`
+- Media: `mpris` (D-Bus)
+- System tray: `system-tray` (SNI host) + `x11rb` (XEmbed fallback for legacy icons)
+- System info: `sysinfo`, `nix` (`statvfs`), direct sysfs reads
+- Async: one shared `tokio` runtime (`src/runtime.rs`) for the tray/SNI backend and async modules (`aqi`, `scripts`); plain background threads for mainloop/polling modules (PulseAudio `volume`/`mic`, network, brightness inotify watcher)
+- Full list in [`Cargo.toml`](Cargo.toml)
+
+## Modules
+
+```text
+left:   battery  disk /  ram  cpu  weather
+center: workspaces (per monitor)
+right:  power_profiles  network  volume  brightness  clock  tray
+```
+
+| Module | What it does |
+| --- | --- |
+| `cpu` | Max frequency, temperature, per-core unicode load bars (▂▃▄▅▆▇█). Temperature hwmon is auto-discovered (`k10temp`/`coretemp`/`zenpower`/`k8temp`/`fam15h_power`). Click → `footclient -e btop`. 2s. |
+| `ram` | Used memory %. 30s. |
+| `disk` | Available space for a mount via `statvfs`. Registered for `/`. 300s. |
+| `gpu` | AMD GPU busy %, frequency, power draw, and VRAM %. DRM card and hwmon are auto-discovered. Click → `lact`. 2s. |
+| `network` | Default-route interface, IP, optional SSID, live up/down traffic with auto unit scaling. Hover → popover with details. Click → `footclient nmtui`. Traffic 1s, IP/SSID every 60 ticks. |
+| `workspaces` | Auto-detects **niri → Hyprland → sway**. Clickable workspace buttons with fixed icon mapping for names `1`–`7`. |
+| `mpris` | Active player artist/title + playback-state icon. Click → `playerctl play-pause`. Truncates to ~60 chars. 1s. |
+| `volume` | Default sink volume %, scroll adjusts ±5% via `wpctl`, click toggles mute. Reactive via libpulse subscription; hover shows sink and Bluetooth codec/battery details, with a warning above 100%. |
+| `mic` | Default source; hidden unless muted. Click toggles mute via `wpctl`. Reactive via libpulse subscription. |
+| `battery` | Aggregated `BAT0`/`BAT1` capacity with charging icon. Auto-hides when no battery is present. 30s. |
+| `brightness` | Backlight %. Scroll adjusts ±5% via `brightnessctl`; click toggles `eDP-1` on Sway. Reads sysfs using inotify with a 5s fallback; output state comes from Sway IPC. Auto-hides when no backlight device exists. |
+| `power_profiles` | Reactive D-Bus profile indicator; click cycles balanced/performance/power-saver. |
+| `weather` | Location-aware weather with a three-day forecast popover; click to refresh. |
+| `power_profile` (optional) | Cycles `powerprofilesctl` profiles (`power-saver` → `balanced` → `performance`) on click. 10s. |
+| `clock` | Local time `Wed 19 Jun HH:MM`. Hover → full-year calendar popover. 30s. |
+| `scripts` | Runs a command at an interval with an optional prefix and click command. Simple commands run directly; shell metacharacters fall back to `sh -c`. JSON stdout supporting `{"text": ...}`. `checkupdates \| wc -l` special-cased. |
+| `aqi` | WAQI air-quality fetch for a hard-coded city/token. 30 min. |
+| `tray` | StatusNotifierItem host plus a legacy XEmbed backend. |
+
+The upstream `gpu`, `mpris`, `scripts`, `aqi`, `mic`, and command-based `power_profile` modules remain available in source but are not enabled in this fork's layout.
+
+## Layer Shell
+
+- Layer `Top`, namespace `vibebar-p4`, anchored bottom/left/right
+- Surface height and exclusive zone: `32px`
+- Input region is clipped to the bar height so any popover overflow above the bar stays click-through
 
 ## Running
+
 ```bash
 cargo run --release
 ```
 
-## NixOS / Sway Integration
+Send `SIGUSR2` to the running process to restart in-place via `execv`.
 
-To use `vibebar-p4` in your NixOS configuration, add it to your flake inputs:
+## NixOS
 
-```nix
-inputs = {
-  vibebar-p4.url = "git+https://github.com/p4block/vibebar-p4"; # Or local path
-};
-
-outputs = { self, nixpkgs, vibebar-p4, ... }: {
-  nixosConfigurations.yourhost = nixpkgs.lib.nixosSystem {
-    specialArgs = { inherit vibebar-p4; };
-    modules = [
-      ./configuration.nix
-    ];
-  };
-};
-```
-
-Then add it to your packages (e.g., in `configuration.nix` or Home Manager):
+`flake.nix` exposes `packages.default` and `nixosModules.default`. The module (`programs.vibebar-p4.enable`) wraps `wpctl` (WirePlumber), `brightnessctl`, and `power-profiles-daemon` into `PATH`, installs the `brightnessctl` udev rules, enables `services.power-profiles-daemon` (toggle with `enablePowerProfilesDaemon`), and ships a `systemd.user.services.vibebar-p4` unit.
 
 ```nix
-environment.systemPackages = [
-  vibebar-p4.packages.${pkgs.system}.default
+inputs.vibebar-p4.url = "github:linuxct/vibebar-p4";
+# ...
+modules = [
+  vibebar-p4.nixosModules.default
+  { programs.vibebar-p4.enable = true; }
 ];
 ```
 
-### In your Sway config:
-Replace `waybar` with `vibebar-p4`:
+An Arch [`dist/PKGBUILD`](dist/PKGBUILD) (`vibebar-p4-git`) is also included.
 
-```sway
-bar {
-    status_command vibebar-p4
-}
-# Or simply run it as an exec:
-exec vibebar-p4
-```
+## Hard-coded / machine-specific
+
+Intentional, not bugs:
+
+- Optional `aqi.rs`: WAQI token + city `Murcia`
+- `main.rs`: disk mount `/`
+- `brightness.rs`: Sway display toggle targets `eDP-1`
+- `weather.rs`: Cartagena/Murcia selection based on the local network
+- `battery.rs`: only looks at `BAT0`/`BAT1`
+- External commands assumed on `PATH`: `footclient`, `btop`, `lact`, `nmtui`, `wpctl`, `playerctl`, `ip`, `iwgetid`, `checkupdates`, `brightnessctl`, `powerprofilesctl`
+
+CPU temperature hwmon and GPU DRM/hwmon paths are **auto-discovered**, not hard-coded.
 
 ## License
-This project is licensed under the **WTFPL (Do What The Fuck You Want To Public License)** - see the [LICENSE](LICENSE) file for details.
+
+WTFPL (Do What The Fuck You Want To Public License) — see [LICENSE](LICENSE).

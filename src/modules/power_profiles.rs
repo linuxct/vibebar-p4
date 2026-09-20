@@ -1,7 +1,7 @@
-use gtk4::prelude::*;
-use gtk4::Button;
-use zbus::{proxy, Connection};
 use futures_util::StreamExt;
+use gtk4::Button;
+use gtk4::prelude::*;
+use zbus::{Connection, proxy};
 
 #[proxy(
     interface = "net.hadess.PowerProfiles",
@@ -16,9 +16,7 @@ trait PowerProfiles {
 }
 
 pub fn init(container: &gtk4::Box) {
-    let btn = Button::builder()
-        .label("")
-        .build();
+    let btn = Button::builder().label("").build();
     btn.set_widget_name("power-profile-btn");
     container.append(&btn);
 
@@ -67,7 +65,7 @@ pub fn init(container: &gtk4::Box) {
         }
 
         let mut stream = proxy.receive_active_profile_changed().await;
-        
+
         loop {
             tokio::select! {
                 Some(_) = stream.next() => {

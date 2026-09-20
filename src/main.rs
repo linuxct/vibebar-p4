@@ -1,12 +1,21 @@
+use gtk4::gio::ApplicationFlags;
 use gtk4::prelude::*;
 use gtk4::{Application, ApplicationWindow, Box, Orientation};
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
-use gdk4;
 use std::sync::Arc;
 
 mod modules;
+mod process;
+mod runtime;
 
-fn create_window(app: &Application, monitor: &gdk4::Monitor, tray_backend: Option<Arc<modules::tray::TrayBackend>>) {
+const BAR_HEIGHT: i32 = 32;
+const INPUT_REGION_WIDTH: i32 = 10_000;
+
+fn create_window(
+    app: &Application,
+    monitor: &gdk4::Monitor,
+    tray_backend: Option<Arc<modules::tray::TrayBackend>>,
+) {
     let window = ApplicationWindow::builder()
         .application(app)
         .title("vibebar-p4")
@@ -15,25 +24,22 @@ fn create_window(app: &Application, monitor: &gdk4::Monitor, tray_backend: Optio
     // Layer Shell configuration
     window.init_layer_shell();
     window.set_layer(Layer::Top);
-    window.set_namespace("vibebar-p4");
-    window.set_monitor(monitor);
+    window.set_namespace(Some("vibebar-p4"));
+    window.set_monitor(Some(monitor));
 
     // Anchor to bottom, left, and right
     window.set_anchor(Edge::Bottom, true);
     window.set_anchor(Edge::Left, true);
     window.set_anchor(Edge::Right, true);
-    
-    // Window is 800px tall to allow popovers to grow upwards
-    window.set_default_size(-1, 800);
-    
-    // Reserve 32px of space for the bar
-    window.set_exclusive_zone(32);
+
+    window.set_default_size(-1, BAR_HEIGHT);
+
+    window.set_exclusive_zone(BAR_HEIGHT);
 
     let content = gtk4::CenterBox::new();
     content.set_widget_name("main-container");
-    content.set_valign(gtk4::Align::End); // Place bar at the bottom
-    content.set_height_request(32);       // Match exclusive zone height
-    
+    content.set_height_request(BAR_HEIGHT);
+
     let left = Box::new(Orientation::Horizontal, 0);
     let center = Box::new(Orientation::Horizontal, 0);
     let right = Box::new(Orientation::Horizontal, 0);
@@ -48,34 +54,31 @@ fn create_window(app: &Application, monitor: &gdk4::Monitor, tray_backend: Optio
 
     window.set_child(Some(&content));
 
-    // Set input region to only the bottom 32px to allow clicks to pass through above the bar
+    // Limit input to the bar itself, even if the compositor allocates extra surface height.
     window.connect_realize(|w| {
         if let Some(surface) = w.surface() {
-            let rect = cairo::RectangleInt::new(0, 800 - 32, 10000, 32);
+            let input_y = (w.allocated_height() - BAR_HEIGHT).max(0);
+            let rect = cairo::RectangleInt::new(0, input_y, INPUT_REGION_WIDTH, BAR_HEIGHT);
             let region = cairo::Region::create_rectangle(&rect);
-            surface.set_input_region(&region);
+            surface.set_input_region(Some(&region));
         }
     });
 
-    // Initialize modules - Left
+    // Keep this fork's module order and monitor-specific workspaces.
     modules::battery::init(&left);
     modules::disk::init(&left, "/", "  ");
     modules::ram::init(&left);
     modules::cpu::init(&left);
     modules::weather::init(&left);
 
-    // Initialize modules - Center
     modules::workspaces::init(&center, monitor.connector().map(|s| s.to_string()));
 
-    // Initialize modules - Right
     modules::power_profiles::init(&right);
-    // Disable check updates for now
-    // modules::scripts::init(&right, "checkupdates | wc -l", 3600, "  ", Some("footclient sh -c \"echo Updating... && paru -Syu\""));
     modules::network::init(&right);
     modules::volume::init(&right);
     modules::brightness::init(&right);
     modules::clock::init(&right);
-    
+
     if let Some(backend) = tray_backend {
         modules::tray::init(&right, backend);
     }
@@ -84,22 +87,45 @@ fn create_window(app: &Application, monitor: &gdk4::Monitor, tray_backend: Optio
 }
 
 fn main() {
+    // Set the mask before GTK or Tokio can spawn threads: all threads must
+    // inherit it so SIGUSR2 is consumed by sigwait instead of terminating us.
+    let mut restart_signal = nix::sys::signal::SigSet::empty();
+    restart_signal.add(nix::sys::signal::Signal::SIGUSR2);
+    restart_signal
+        .thread_block()
+        .expect("failed to block SIGUSR2");
+    process::reap_inherited_children();
+    std::thread::spawn(move || {
+        loop {
+            match restart_signal.wait() {
+                Ok(_) => {
+                    glib::idle_add_once(|| {
+                        if let Err(error) = restart() {
+                            eprintln!("[restart] failed to restart: {error}");
+                        }
+                    });
+                }
+                Err(error) => {
+                    eprintln!("[restart] signal wait failed: {error}");
+                    break;
+                }
+            }
+        }
+    });
+
     let app = Application::builder()
         .application_id("com.github.hal.vibebar-p4")
+        .flags(ApplicationFlags::ALLOW_REPLACEMENT | ApplicationFlags::REPLACE)
         .build();
 
     app.connect_activate(|app| {
         // Load CSS once
         let provider = gtk4::CssProvider::new();
+        // Load the user's restored style.css
         provider.load_from_data(include_str!("style.css"));
-        
-        let tray_backend = if let Ok(rt) = tokio::runtime::Runtime::new() {
-            let rt = std::boxed::Box::leak(std::boxed::Box::new(rt));
-            std::mem::forget(rt.enter());
-            rt.block_on(async { modules::tray::TrayBackend::new().await })
-        } else {
-            None
-        };
+
+        let tray_backend =
+            runtime::init().block_on(async { modules::tray::TrayBackend::new().await });
 
         if let Some(display) = gdk4::Display::default() {
             gtk4::style_context_add_provider_for_display(
@@ -111,40 +137,28 @@ fn main() {
             // Create window for each monitor
             let monitors = display.monitors();
             for i in 0..monitors.n_items() {
-                if let Some(monitor) = monitors.item(i).and_then(|m| m.downcast::<gdk4::Monitor>().ok()) {
+                if let Some(monitor) = monitors
+                    .item(i)
+                    .and_then(|m| m.downcast::<gdk4::Monitor>().ok())
+                {
                     create_window(app, &monitor, tray_backend.clone());
                 }
             }
-
-            // Handle monitor changes
-            monitors.connect_items_changed(move |_, _, _, _| {
-                let _ = std::process::Command::new("killall")
-                    .arg("-SIGUSR2")
-                    .arg("vibebar-p4")
-                    .spawn();
-            });
         }
-
-        // Handle SIGUSR2 for restart
-        // 12 is SIGUSR2 on Linux
-        glib::unix_signal_add_local(12, move || {
-            let exe = std::env::current_exe().unwrap();
-            let args: Vec<_> = std::env::args_os().collect();
-            
-            // Prepare CStrings for execv
-            use std::ffi::CString;
-            use std::os::unix::ffi::OsStrExt;
-            
-            let path_c = CString::new(exe.as_os_str().as_bytes()).unwrap();
-            let args_c: Vec<CString> = args.iter()
-                .map(|arg| CString::new(arg.as_bytes()).unwrap())
-                .collect();
-            
-            let _ = nix::unistd::execv(&path_c, &args_c);
-            
-            glib::ControlFlow::Break
-        });
     });
 
     app.run();
+}
+
+fn restart() -> Result<(), std::boxed::Box<dyn std::error::Error>> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let exe = std::env::current_exe()?;
+    let path = CString::new(exe.as_os_str().as_bytes())?;
+    let args = std::env::args_os()
+        .map(|arg| CString::new(arg.as_bytes()))
+        .collect::<Result<Vec<_>, _>>()?;
+    nix::unistd::execv(&path, &args)?;
+    Ok(())
 }

@@ -124,3 +124,53 @@ button:hover {
 #volume-btn.volume-warning {
     color: #fb4934;
 }
+
+/* Upstream's shared buttons and tray menus, using this fork's sizing. */
+.btn {
+    min-height: 32px;
+}
+
+.btn label {
+    padding: 0 2px;
+}
+
+.standard-popover label {
+    padding: 0;
+}
+
+popover.standard-popover contents {
+    padding: 8px;
+}
+
+popover.calendar-popover contents,
+popover.network-popover contents {
+    padding: 16px;
+}
+
+.popover-title {
+    margin-bottom: 8px;
+}
+
+.popover-stats {
+    margin-top: 8px;
+}
+
+.menu-btn {
+    padding: 4px 8px;
+    min-height: 24px;
+}
+
+.menu-btn:disabled {
+    color: #606060;
+}
+
+.standard-popover separator {
+    background-color: #606060;
+    margin: 6px 8px;
+    min-height: 1px;
+}
+
+#tray .btn {
+    padding: 0 4px;
+    min-width: 28px;
+}

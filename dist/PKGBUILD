@@ -7,7 +7,13 @@ pkgdesc="A purely vibe-coded status bar for personal use, built with Rust and GT
 arch=('x86_64')
 url="https://github.com/linuxct/vibebar-p4"
 license=('WTFPL')
-depends=('gtk4' 'gtk4-layer-shell' 'libpulse' 'dbus')
+depends=('gtk4' 'gtk4-layer-shell' 'libpulse' 'dbus' 'wireplumber')
+optdepends=('brightnessctl: adjust backlight brightness'
+            'power-profiles-daemon: power profile control'
+            'foot: terminal actions'
+            'btop: CPU monitor action'
+            'networkmanager: network settings action'
+            'wireless_tools: Wi-Fi network name')
 makedepends=('cargo' 'git' 'pkgconf')
 provides=("$_pkgname")
 conflicts=("$_pkgname")
