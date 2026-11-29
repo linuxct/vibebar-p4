@@ -1,6 +1,8 @@
+use crate::modules::ui;
 use crate::runtime;
 use chrono::{DateTime, Local};
 use gtk4::prelude::*;
+use gtk4::{EventControllerMotion, Image, Label, Orientation, Popover, PositionType, gio};
 use serde_json::Value;
 use std::io::ErrorKind;
 use std::process::Stdio;
@@ -8,12 +10,16 @@ use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{ChildStdin, ChildStdout, Command};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::time::{sleep, timeout};
 
-const REFRESH_INTERVAL: Duration = Duration::from_secs(300);
+const REFRESH_INTERVAL: Duration = Duration::from_secs(900);
+const RETRY_INTERVAL: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const FIVE_HOUR_MINUTES: u64 = 5 * 60;
 const WEEK_MINUTES: u64 = 7 * 24 * 60;
+
+static REFRESH: Notify = Notify::const_new();
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Status {
@@ -25,35 +31,83 @@ enum Status {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Usage {
-    short: Option<Window>,
+    five_hours: Option<Window>,
     weekly: Option<Window>,
+}
+
+impl Usage {
+    fn lowest_remaining(self) -> Option<u64> {
+        [self.five_hours, self.weekly]
+            .into_iter()
+            .flatten()
+            .map(|window| window.remaining)
+            .min()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Window {
-    minutes: u64,
     remaining: u64,
     resets_at: Option<i64>,
 }
 
 pub fn init(container: &gtk4::Box) {
-    let label = gtk4::Label::new(Some("Codex …"));
-    label.set_widget_name("codex-usage");
-    label.add_css_class("btn");
-    container.append(&label);
+    let btn = ui::empty_button();
+    btn.set_widget_name("codex-usage");
+    btn.set_overflow(gtk4::Overflow::Visible);
+    btn.connect_clicked(|_| REFRESH.notify_one());
+
+    // ChatGPT favicon © OpenAI.
+    let bytes = glib::Bytes::from_static(include_bytes!("../assets/chatgpt.svg"));
+    let icon = gio::BytesIcon::new(&bytes);
+    let icon = Image::from_gicon(&icon);
+    icon.set_pixel_size(16);
+    let label = Label::new(Some("…"));
+    let content = gtk4::Box::new(Orientation::Horizontal, 6);
+    content.add_css_class("module-content");
+    content.append(&icon);
+    content.append(&label);
+    btn.set_child(Some(&content));
+    container.append(&btn);
+
+    let popover = Popover::builder()
+        .position(PositionType::Top)
+        .autohide(false)
+        .has_arrow(true)
+        .build();
+    popover.set_parent(&btn);
+
+    let detail = Label::builder()
+        .label("Loading Codex usage…")
+        .xalign(0.0)
+        .build();
+    detail.set_widget_name("popover-label");
+    popover.set_child(Some(&detail));
+
+    let motion = EventControllerMotion::new();
+    let popup = popover.clone();
+    motion.connect_enter(move |_, _, _| popup.popup());
+    motion.connect_leave(move |_| popover.popdown());
+    btn.add_controller(motion);
 
     // One account request per refresh, regardless of the number of monitors.
     static USAGE: LazyLock<watch::Receiver<Status>> = LazyLock::new(start_worker);
     let mut rx = (*USAGE).clone();
+    let btn = btn.downgrade();
     let label = label.downgrade();
+    let detail = detail.downgrade();
     glib::MainContext::default().spawn_local(async move {
         loop {
             let status = *rx.borrow_and_update();
-            let Some(widget) = label.upgrade() else {
-                break;
-            };
-            render(&widget, status);
-            drop(widget);
+            {
+                let (Some(btn), Some(label), Some(detail)) =
+                    (btn.upgrade(), label.upgrade(), detail.upgrade())
+                else {
+                    break;
+                };
+                btn.set_visible(status != Status::MissingCli);
+                render(&label, &detail, status);
+            }
             if rx.changed().await.is_err() {
                 break;
             }
@@ -73,7 +127,15 @@ fn start_worker() -> watch::Receiver<Status> {
                 *current = status;
                 true
             });
-            sleep(REFRESH_INTERVAL).await;
+            let interval = if status == Status::Unavailable {
+                RETRY_INTERVAL
+            } else {
+                REFRESH_INTERVAL
+            };
+            tokio::select! {
+                _ = sleep(interval) => {},
+                _ = REFRESH.notified() => {},
+            }
         }
     });
     rx
@@ -156,54 +218,38 @@ fn parse_usage(result: &Value) -> Option<Usage> {
             continue;
         };
         let window = Window {
-            minutes,
             remaining: 100u64.saturating_sub(used),
             resets_at: window["resetsAt"].as_i64(),
         };
-        if minutes == WEEK_MINUTES {
-            usage.weekly = Some(window);
-        } else if (1..WEEK_MINUTES).contains(&minutes)
-            && usage.short.is_none_or(|short| minutes < short.minutes)
-        {
-            usage.short = Some(window);
+        match minutes {
+            FIVE_HOUR_MINUTES => usage.five_hours = Some(window),
+            WEEK_MINUTES => usage.weekly = Some(window),
+            _ => {}
         }
     }
-    (usage.short.is_some() || usage.weekly.is_some()).then_some(usage)
+    (usage.five_hours.is_some() || usage.weekly.is_some()).then_some(usage)
 }
 
-fn render(label: &gtk4::Label, status: Status) {
-    label.set_visible(status != Status::MissingCli);
+fn render(label: &Label, detail: &Label, status: Status) {
     match status {
         Status::Loading | Status::MissingCli => {}
         Status::Unavailable => {
-            label.set_label("Codex —");
-            label.set_tooltip_text(Some(
+            label.set_label("—");
+            detail.set_label(
                 "Codex usage unavailable. Check that the Codex CLI is signed in to ChatGPT.",
-            ));
+            );
         }
         Status::Ready(usage) => {
-            let short = usage.short.map_or_else(
-                || "Short —".into(),
-                |window| format!("{} {}%", window_length(window.minutes), window.remaining),
-            );
-            let weekly = usage
-                .weekly
-                .map_or_else(|| "7d —".into(), |window| format!("7d {}%", window.remaining));
-            label.set_label(&format!("Codex {short} · {weekly}"));
-            label.set_tooltip_text(Some(&format!(
-                "Codex quota remaining\n{}\n{}",
-                window_detail(usage.short, "Short window"),
-                window_detail(usage.weekly, "Weekly window"),
-            )));
+            let headline = usage
+                .lowest_remaining()
+                .map_or_else(|| "—".into(), |remaining| format!("{remaining}%"));
+            label.set_label(&headline);
+            detail.set_label(&format!(
+                "{}\n{}",
+                window_detail(usage.five_hours, "5 hours"),
+                window_detail(usage.weekly, "Weekly"),
+            ));
         }
-    }
-}
-
-fn window_length(minutes: u64) -> String {
-    if minutes.is_multiple_of(60) {
-        format!("{}h", minutes / 60)
-    } else {
-        format!("{minutes}m")
     }
 }
 
@@ -238,18 +284,21 @@ mod tests {
             } }
         });
         let usage = parse_usage(&result).unwrap();
-        assert_eq!(usage.short.unwrap().remaining, 92);
-        assert_eq!(usage.short.unwrap().resets_at, Some(1780000000));
+        assert_eq!(usage.five_hours.unwrap().remaining, 92);
+        assert_eq!(usage.five_hours.unwrap().resets_at, Some(1780000000));
         assert_eq!(usage.weekly.unwrap().remaining, 77);
+        assert_eq!(usage.lowest_remaining(), Some(77));
     }
 
     #[test]
-    fn legacy_weekly_only_does_not_invent_a_short_window() {
+    fn a_different_window_does_not_pass_for_five_hours() {
         let result = json!({ "rateLimits": { "primary": {
             "windowDurationMins": 10080, "usedPercent": 100
-        }, "secondary": null } });
+        }, "secondary": {
+            "windowDurationMins": 60, "usedPercent": 10
+        } } });
         let usage = parse_usage(&result).unwrap();
-        assert!(usage.short.is_none());
-        assert_eq!(usage.weekly.unwrap().remaining, 0);
+        assert!(usage.five_hours.is_none());
+        assert_eq!(usage.lowest_remaining(), Some(0));
     }
 }
