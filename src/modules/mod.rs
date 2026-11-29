@@ -3,6 +3,7 @@ pub mod aqi;
 pub mod battery;
 pub mod brightness;
 pub mod clock;
+pub mod codex_usage;
 pub mod cpu;
 pub mod disk;
 #[allow(dead_code)] // Optional upstream module; not enabled in this fork's layout.

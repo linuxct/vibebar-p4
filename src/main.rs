@@ -70,6 +70,7 @@ fn create_window(
     modules::ram::init(&left);
     modules::cpu::init(&left);
     modules::weather::init(&left);
+    modules::codex_usage::init(&left);
 
     modules::workspaces::init(&center, monitor.connector().map(|s| s.to_string()));
 

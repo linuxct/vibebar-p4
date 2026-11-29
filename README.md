@@ -26,7 +26,7 @@ Brightness uses Sway IPC for the `eDP-1` toggle and off indicator, rather than r
 ## Modules
 
 ```text
-left:   battery  disk /  ram  cpu  weather
+left:   battery  disk /  ram  cpu  weather  codex_usage
 center: workspaces (per monitor)
 right:  power_profiles  network  volume  brightness  clock  tray
 ```
@@ -38,6 +38,7 @@ right:  power_profiles  network  volume  brightness  clock  tray
 | `disk` | Available space for a mount via `statvfs`. Registered for `/`. 300s. |
 | `gpu` | AMD GPU busy %, frequency, power draw, and VRAM %. DRM card and hwmon are auto-discovered. Click → `lact`. 2s. |
 | `network` | Default-route interface, IP, optional SSID, live up/down traffic with auto unit scaling. Hover → popover with details. Click → `footclient nmtui`. Traffic 1s, IP/SSID every 60 ticks. |
+| `codex_usage` | Short-window and weekly Codex quota remaining; hover for reset times. Refreshes every 5 minutes using the Codex CLI's existing ChatGPT login. Hidden when `codex` is not installed. |
 | `workspaces` | Auto-detects **niri → Hyprland → sway**. Clickable workspace buttons with fixed icon mapping for names `1`–`7`. |
 | `mpris` | Active player artist/title + playback-state icon. Click → `playerctl play-pause`. Truncates to ~60 chars. 1s. |
 | `volume` | Default sink volume %, scroll adjusts ±5% via `wpctl`, click toggles mute. Reactive via libpulse subscription; hover shows sink and Bluetooth codec/battery details, with a warning above 100%. |
