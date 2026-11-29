@@ -62,8 +62,8 @@ pub fn init(container: &gtk4::Box) {
     let icon = gio::BytesIcon::new(&bytes);
     let icon = Image::from_gicon(&icon);
     icon.set_pixel_size(16);
-    let label = Label::new(Some("…"));
-    let content = gtk4::Box::new(Orientation::Horizontal, 6);
+    let label = Label::new(Some(" …"));
+    let content = gtk4::Box::new(Orientation::Horizontal, 0);
     content.add_css_class("module-content");
     content.append(&icon);
     content.append(&label);
@@ -78,7 +78,8 @@ pub fn init(container: &gtk4::Box) {
     popover.set_parent(&btn);
 
     let detail = Label::builder()
-        .label("Loading Codex usage…")
+        .label("<tt>Loading Codex usage…</tt>")
+        .use_markup(true)
         .xalign(0.0)
         .build();
     detail.set_widget_name("popover-label");
@@ -234,18 +235,18 @@ fn render(label: &Label, detail: &Label, status: Status) {
     match status {
         Status::Loading | Status::MissingCli => {}
         Status::Unavailable => {
-            label.set_label("—");
-            detail.set_label(
-                "Codex usage unavailable. Check that the Codex CLI is signed in to ChatGPT.",
+            label.set_label(" —");
+            detail.set_markup(
+                "<tt>Codex usage unavailable. Check that the Codex CLI is signed in to ChatGPT.</tt>",
             );
         }
         Status::Ready(usage) => {
             let headline = usage
                 .lowest_remaining()
-                .map_or_else(|| "—".into(), |remaining| format!("{remaining}%"));
+                .map_or_else(|| " —".into(), |remaining| format!(" {remaining}%"));
             label.set_label(&headline);
-            detail.set_label(&format!(
-                "{}\n{}",
+            detail.set_markup(&format!(
+                "<tt>{}\n{}</tt>",
                 window_detail(usage.five_hours, "5 hours"),
                 window_detail(usage.weekly, "Weekly"),
             ));

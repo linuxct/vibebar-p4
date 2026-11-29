@@ -188,7 +188,7 @@ fn fetch_weather() -> Result<WeatherUpdate, Box<dyn std::error::Error>> {
     let humidity = current["humidity"].as_str().unwrap_or("?");
 
     let emoji = get_emoji(code);
-    let text = format!("{}  {}°", emoji, temp);
+    let text = format!("{emoji} {temp}°");
 
     let city_name = location.split(',').next().unwrap_or(location).trim();
     let mut tooltip = format!("<tt><b>{} {}° @ {}</b>\n", desc, temp, city_name);
