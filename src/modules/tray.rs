@@ -507,44 +507,65 @@ fn setup_button_signals(btn: &Button, id: &str, backend: &Arc<TrayBackend>) {
 }
 
 fn update_icon(btn: &Button, info: &TrayItemInfo) {
-    let theme = gtk4::IconTheme::for_display(&gtk4::gdk::Display::default().unwrap());
-    if let Some(path) = &info.icon_theme_path
-        && !theme.search_path().iter().any(|p| p.to_str() == Some(path))
-    {
-        theme.add_search_path(path);
+    const ICON_SIZE: i32 = 18;
+
+    if let Some(name) = info.icon_name.as_deref().filter(|name| !name.is_empty()) {
+        // AppIndicators can publish an absolute filename as IconName.
+        if std::path::Path::new(name).is_absolute() {
+            let file = gtk4::gio::File::for_path(name);
+            if let Ok(texture) = gtk4::gdk::Texture::from_file(&file) {
+                let img = Image::builder()
+                    .paintable(&texture)
+                    .pixel_size(ICON_SIZE)
+                    .build();
+                btn.set_child(Some(&img));
+                return;
+            }
+        } else {
+            let theme = gtk4::IconTheme::for_display(&btn.display());
+            if let Some(path) = info.icon_theme_path.as_deref().filter(|path| !path.is_empty())
+                && !theme.search_path().iter().any(|p| p.to_str() == Some(path))
+            {
+                theme.add_search_path(path);
+            }
+            if theme.has_icon(name) {
+                let img = Image::from_icon_name(name);
+                img.set_pixel_size(ICON_SIZE);
+                btn.set_child(Some(&img));
+                return;
+            }
+        }
     }
 
-    if let Some(name) = &info.icon_name {
-        let img = Image::builder().icon_name(name).pixel_size(18).build();
-        btn.set_child(Some(&img));
-    } else if let Some(pixmaps) = &info.icon_pixmap {
-        if let Some(pixmap) = pixmaps.iter().max_by_key(|p| p.width) {
-            let mut rgba_pixels = Vec::with_capacity(pixmap.pixels.len());
-            for chunk in pixmap.pixels.chunks_exact(4) {
-                // ARGB to RGBA
-                rgba_pixels.push(chunk[1]);
-                rgba_pixels.push(chunk[2]);
-                rgba_pixels.push(chunk[3]);
-                rgba_pixels.push(chunk[0]);
-            }
-            let bytes = gtk4::glib::Bytes::from(&rgba_pixels);
-            let pixbuf = gdk4::gdk_pixbuf::Pixbuf::from_bytes(
-                &bytes,
-                gdk4::gdk_pixbuf::Colorspace::Rgb,
-                true,
-                8,
-                pixmap.width,
-                pixmap.height,
-                pixmap.width * 4,
-            );
-            let img = Image::builder()
-                .paintable(&gtk4::gdk::Texture::for_pixbuf(&pixbuf))
-                .pixel_size(18)
-                .build();
-            btn.set_child(Some(&img));
+    if let Some(pixmap) = info
+        .icon_pixmap
+        .as_ref()
+        .and_then(|pixmaps| pixmaps.iter().max_by_key(|p| p.width))
+    {
+        let mut rgba_pixels = Vec::with_capacity(pixmap.pixels.len());
+        for chunk in pixmap.pixels.chunks_exact(4) {
+            // ARGB to RGBA
+            rgba_pixels.extend_from_slice(&[chunk[1], chunk[2], chunk[3], chunk[0]]);
         }
+        let bytes = gtk4::glib::Bytes::from_owned(rgba_pixels);
+        let pixbuf = gdk4::gdk_pixbuf::Pixbuf::from_bytes(
+            &bytes,
+            gdk4::gdk_pixbuf::Colorspace::Rgb,
+            true,
+            8,
+            pixmap.width,
+            pixmap.height,
+            pixmap.width * 4,
+        );
+        let img = Image::builder()
+            .paintable(&gtk4::gdk::Texture::for_pixbuf(&pixbuf))
+            .pixel_size(ICON_SIZE)
+            .build();
+        btn.set_child(Some(&img));
     } else {
-        btn.set_child(Some(&Image::from_icon_name("image-missing")));
+        let img = Image::from_icon_name("image-missing");
+        img.set_pixel_size(ICON_SIZE);
+        btn.set_child(Some(&img));
     }
 }
 
