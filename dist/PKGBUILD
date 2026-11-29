@@ -17,6 +17,8 @@ optdepends=('brightnessctl: adjust backlight brightness'
 makedepends=('cargo' 'git' 'pkgconf')
 provides=("$_pkgname")
 conflicts=("$_pkgname")
+# Rust's linker cannot consume GCC LTO objects from native dependencies.
+options=('!lto')
 source=("git+https://github.com/linuxct/vibebar-p4.git")
 sha256sums=('SKIP')
 
